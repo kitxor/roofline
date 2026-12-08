@@ -8,7 +8,9 @@ authors = [
     { name = "kitxor"}
 ]
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "nvidia-ml-py>=13.615.71",
+]
 keywords = ["llm", "gpu", "profiler", "ollama", "nvidia", "vram"]
 classifiers = [
     "Operating System :: POSIX :: Linux",
@@ -20,7 +22,7 @@ classifiers = [
 Repository = "https://github.com/kitxor/roofline"
 
 [project.scripts]
-roofline = "roofline:main"
+roofline = "roofline.main:main"
 
 [build-system]
 requires = ["uv_build>=0.9.12,<0.10.0"]
