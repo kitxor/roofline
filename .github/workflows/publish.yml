@@ -12,6 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: check tag matches version 
+        run: |
+          VERSION="v$(uv version --short)"
+          if [ "$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match pyproject version $VERSION"
+            exit 1
+          fi
       - run: uv build
       - run: uv publish
 
