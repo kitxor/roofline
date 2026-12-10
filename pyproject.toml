@@ -1,6 +1,6 @@
 [project]
 name = "roofline"
-version = "0.0.2"
+version = "0.0.3"
 description = "A gpu profiler for your locally running models"
 readme = "README.md"
 license="MIT"
@@ -10,6 +10,7 @@ authors = [
 requires-python = ">=3.10"
 dependencies = [
     "nvidia-ml-py>=13.615.71",
+    "requests>=2.34.2",
 ]
 keywords = ["llm", "gpu", "profiler", "ollama", "nvidia", "vram"]
 classifiers = [
