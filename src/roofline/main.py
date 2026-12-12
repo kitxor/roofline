@@ -47,7 +47,85 @@ def model_blob(name, host=OLLAMA_HOST):
         return None
 
 
+def render(snap):
+    name = snap.get("name")
+    temp = snap.get("temp")
+    power = snap.get("power")
+    limit = snap.get("limit")
+    mem_used = snap.get("mem_used")
+
+
+    print(f"name: {name} | temp: {temp} degree celsius | power: {power:.0f}/limit: {limit:.0f} W")
+    print(f"VRAM: {mem.used/2**30:.1f}/{mem.total/2**30:.1f} GiB ({mem.used/mem.total:.0%}) | GPU: {util.gpu}% | mem-bus: {util.memory}%")
+    print(f"Bandwidth ceiling: {bw:.0f} GB/s")
+
+    # store GPU props here. 
+    props["gpu"] = {"name": name, "temp": temp, "power": power, "limit": limit, "mem_used": mem.used, 
+                    "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory , "bandwidth": bw}
+
+
+
+def collect():
+    props = {}
+    list_ollama_models = ollama_models() or []
+
+    blob_to_model = {}
+    for m in list_ollama_models:
+        model_blob_name = model_blob(m["name"])
+        if model_blob_name:
+            blob_to_model[model_blob_name] = m["name"]
+    
+    nv.nvmlInit()
+    try:
+        h = nv.nvmlDeviceGetHandleByIndex(0)
+
+        name  = nv.nvmlDeviceGetName(h)
+        temp  = nv.nvmlDeviceGetTemperature(h, nv.NVML_TEMPERATURE_GPU)
+        power = nv.nvmlDeviceGetPowerUsage(h) / 1000 # mW -> W
+        limit = nv.nvmlDeviceGetEnforcedPowerLimit(h) / 1000
+        mem   = nv.nvmlDeviceGetMemoryInfo(h)
+        util  = nv.nvmlDeviceGetUtilizationRates(h)
+        bus  = nv.nvmlDeviceGetMemoryBusWidth(h) # bits
+        mclk = nv.nvmlDeviceGetMaxClockInfo(h, nv.NVML_CLOCK_MEM)  # MHz
+        bw   = bus / 8 * mclk * 1e6 * 2 / 1e9        # GB/s
+
+        # store GPU props here. 
+        props["gpu"] = {"name": name, "temp": temp, "power": power, "limit": limit, "mem_used": mem.used, 
+                        "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory , "bandwidth": bw}
+
+        procs = nv.nvmlDeviceGetComputeRunningProcesses(h) + nv.nvmlDeviceGetGraphicsRunningProcesses(h)
+        proc_details = []
+        for p in procs:
+            pname =  open(f"/proc/{p.pid}/comm").read().strip()
+
+            model_label = None
+            if pname == "llama-server":
+                blob = runner_blob(p.pid)
+                if blob:
+                    model_label = blob_to_model.get(blob)
+            proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory})
+        
+        props["procs"] = proc_details
+
+
+    finally:
+        nv.nvmlShutdown()
+
+    model_details = []
+    for m in list_ollama_models:
+        name = m["name"]
+        size = m["size"]
+        param_size, vram, context_length = m["details"]["parameter_size"], m["size_vram"], m["context_length"]
+        spill = size - vram
+        model_details.append({"name": name, "size": size, "param_size": param_size, "vram": vram, "context_length": context_length, "spill": spill})
+    
+    props["models"] = model_details
+    return props
+
+
+
 def main():
+    props = {}
     list_ollama_models = ollama_models() or []
 
     blob_to_model = {}
@@ -76,9 +154,14 @@ def main():
         print(f"VRAM: {mem.used/2**30:.1f}/{mem.total/2**30:.1f} GiB ({mem.used/mem.total:.0%}) | GPU: {util.gpu}% | mem-bus: {util.memory}%")
         print(f"Bandwidth ceiling: {bw:.0f} GB/s")
 
+        # store GPU props here. 
+        props["gpu"] = {"name": name, "temp": temp, "power": power, "limit": limit, "mem_used": mem.used, 
+                        "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory , "bandwidth": bw}
+
 
         procs = nv.nvmlDeviceGetComputeRunningProcesses(h) + nv.nvmlDeviceGetGraphicsRunningProcesses(h)
 
+        proc_details = []
         for p in procs:
             pname =  open(f"/proc/{p.pid}/comm").read().strip()
 
@@ -93,6 +176,8 @@ def main():
             else:
                 print(f"{pname} pid: {p.pid} | used GPU Memory {(p.usedGpuMemory or 0)/2**20:.1f} MiB")
 
+            proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory})
+        props["procs"] = proc_details
 
 
     finally:
@@ -100,6 +185,7 @@ def main():
 
     print("\n")
 
+    model_details = []
     for m in list_ollama_models:
         name = m["name"]
         size = m["size"]
@@ -110,8 +196,16 @@ def main():
             print(f"{spill/2**30:.1f} GiB spilled from GPU to CPU. Expect slow decode.")
         else:
             print(f"there is no spill")
+        model_details.append({"name": name, "size": size, "param_size": param_size, "vram": vram, "context_length": context_length, "spill": spill})
+    
+    props["models"] = model_details
+
+    return props
+
+        
 
 
 
 if __name__ == "__main__":
-    main()
+    props = main()
+    print(props)
