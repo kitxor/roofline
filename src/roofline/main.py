@@ -1,6 +1,8 @@
 import pynvml as nv
 import requests
 from pathlib import Path
+import argparse
+import time
 
 
 OLLAMA_HOST = "http://localhost:11434"
@@ -157,7 +159,27 @@ def collect():
 
 
 def main():
-    render(collect())
+    parser = argparse.ArgumentParser(description="Profile local LLM inference on NVIDIA GPUs")
+    parser.add_argument('-w', '--watch', action='store_true', help='refresh live stats until Ctrl-C')
+    parser.add_argument('-n','--interval',type=float, default = 1.0, metavar='SECONDS', help='refresh live stats in watch mode (default: 1.0)')
+
+    args = parser.parse_args()
+
+    if args.interval <= 0:
+        parser.error('interval must be > 0')
+
+    if args.watch:
+        try:
+            while True:
+                props = collect()
+                print("\033[H\033[2J", end="")
+                render(props)
+                time.sleep(args.interval)
+        except KeyboardInterrupt:
+            print()
+            return
+    else:
+        render(collect())
 
 
 
