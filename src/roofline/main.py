@@ -105,7 +105,7 @@ def render(snap):
                       f"Model usage on card: {model_on_card:.0%} | Spill: No Spill")
 
             
-def collect():
+def collect(h):
     props = {}
     raw_list_ollama_models = ollama_models()
     props["ollama_up"] = raw_list_ollama_models is not None
@@ -118,41 +118,35 @@ def collect():
         if model_blob_name:
             blob_to_model[model_blob_name] = m["name"]
     
-    nv.nvmlInit()
-    try:
-        h = nv.nvmlDeviceGetHandleByIndex(0)
+    name  = nv.nvmlDeviceGetName(h)
+    temp  = nv.nvmlDeviceGetTemperature(h, nv.NVML_TEMPERATURE_GPU)
+    power = nv.nvmlDeviceGetPowerUsage(h) / 1000 # mW -> W
+    limit = nv.nvmlDeviceGetEnforcedPowerLimit(h) / 1000
+    mem   = nv.nvmlDeviceGetMemoryInfo(h)
+    util  = nv.nvmlDeviceGetUtilizationRates(h)
+    bus  = nv.nvmlDeviceGetMemoryBusWidth(h) # bits
+    mclk = nv.nvmlDeviceGetMaxClockInfo(h, nv.NVML_CLOCK_MEM)  # MHz
+    bw   = bus / 8 * mclk * 1e6 * 2 / 1e9        # GB/s
 
-        name  = nv.nvmlDeviceGetName(h)
-        temp  = nv.nvmlDeviceGetTemperature(h, nv.NVML_TEMPERATURE_GPU)
-        power = nv.nvmlDeviceGetPowerUsage(h) / 1000 # mW -> W
-        limit = nv.nvmlDeviceGetEnforcedPowerLimit(h) / 1000
-        mem   = nv.nvmlDeviceGetMemoryInfo(h)
-        util  = nv.nvmlDeviceGetUtilizationRates(h)
-        bus  = nv.nvmlDeviceGetMemoryBusWidth(h) # bits
-        mclk = nv.nvmlDeviceGetMaxClockInfo(h, nv.NVML_CLOCK_MEM)  # MHz
-        bw   = bus / 8 * mclk * 1e6 * 2 / 1e9        # GB/s
+    # store GPU props here. 
+    props["gpu"] = {"name": name, "temp": temp, "power": power, "limit": limit, "mem_used": mem.used, 
+                    "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory , "bandwidth": bw}
 
-        # store GPU props here. 
-        props["gpu"] = {"name": name, "temp": temp, "power": power, "limit": limit, "mem_used": mem.used, 
-                        "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory , "bandwidth": bw}
+    procs = nv.nvmlDeviceGetComputeRunningProcesses(h) + nv.nvmlDeviceGetGraphicsRunningProcesses(h)
+    proc_details = []
+    for p in procs:
+        pname =  open(f"/proc/{p.pid}/comm").read().strip()
 
-        procs = nv.nvmlDeviceGetComputeRunningProcesses(h) + nv.nvmlDeviceGetGraphicsRunningProcesses(h)
-        proc_details = []
-        for p in procs:
-            pname =  open(f"/proc/{p.pid}/comm").read().strip()
-
-            model_label = None
-            if pname == "llama-server":
-                blob = runner_blob(p.pid)
-                if blob:
-                    model_label = blob_to_model.get(blob)
-            proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory})
-        
-        props["procs"] = proc_details
+        model_label = None
+        if pname == "llama-server":
+            blob = runner_blob(p.pid)
+            if blob:
+                model_label = blob_to_model.get(blob)
+        proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory})
+    
+    props["procs"] = proc_details
 
 
-    finally:
-        nv.nvmlShutdown()
 
     model_details = []
     for m in list_ollama_models:
@@ -177,19 +171,24 @@ def main():
     if args.interval <= 0:
         parser.error('interval must be > 0')
 
-    if args.watch:
-        try:
-            while True:
-                props = collect()
-                print("\033[H\033[2J", end="")
-                render(props)
-                time.sleep(args.interval)
-        except KeyboardInterrupt:
-            print()
-            return
-    else:
-        render(collect())
+    nv.nvmlInit()
+    try:
+        h = nv.nvmlDeviceGetHandleByIndex(0)
+        if args.watch:
+            try:
+                while True:
+                    props = collect(h)
+                    print("\033[H\033[2J", end="")
+                    render(props)
+                    time.sleep(args.interval)
+            except KeyboardInterrupt:
+                print()
+                return
+        else:
+            render(collect(h))
 
+    finally:
+        nv.nvmlShutdown()
 
 
 if __name__ == "__main__":
