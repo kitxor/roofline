@@ -77,31 +77,40 @@ def render(snap):
 
     print("\nModel Level Figures")
     model_list = snap.get("models")
-    for model in model_list:
-        model_size = model['size']/2**30
-        vram_size = model['vram']/2**30
-        # 20 GB model has 11 GB sitting in VRAM 
-        # 11/20 = 55%, rest 45% sits in system RAM and runs on CPU, slowing down decode
-        model_on_gpu = model['vram']/model['size']
 
-        # of the card's 12 GB how much does the model take
-        # 11/12 = 92% leaving 1 GiB for everything else
-        model_on_card= model['vram']/mem_total # model share on card.
+    if not snap["ollama_up"]:
+        print("Ollama is not running")
+    elif not model_list:
+        print("No models loaded")
+    else:
+        for model in model_list:
+            model_size = model['size']/2**30
+            vram_size = model['vram']/2**30
+            # 20 GB model has 11 GB sitting in VRAM 
+            # 11/20 = 55%, rest 45% sits in system RAM and runs on CPU, slowing down decode
+            model_on_gpu = model['vram']/model['size']
 
-        if model['spill'] > 0:
-            print(f"Model name: {model['name']} | Model size: {model_size:.1f} GiB | " 
-                  f"Parameter size: {model['param_size']} | VRAM: {vram_size:.1f} GiB | "
-                  f"Context length: {model['context_length']} | Model usage on GPU: {model_on_gpu:.0%}" 
-                  f" | Model usage on card: {model_on_card:.0%} | Spill: {model['spill']/2**30:.1f} GiB, expect slow decode")
-        else:
-            print(f"Model name: {model['name']} | Model size: {model_size:.1f} GiB | Parameter size: {model['param_size']}" 
-                  f" | VRAM: {vram_size:.1f} GiB | Context length: {model['context_length']} | Model usage on GPU: {model_on_gpu:.0%} | "
-                  f"Model usage on card: {model_on_card:.0%} | Spill: No Spill")
+            # of the card's 12 GB how much does the model take
+            # 11/12 = 92% leaving 1 GiB for everything else
+            model_on_card= model['vram']/mem_total # model share on card.
+
+            if model['spill'] > 0:
+                print(f"Model name: {model['name']} | Model size: {model_size:.1f} GiB | " 
+                      f"Parameter size: {model['param_size']} | VRAM: {vram_size:.1f} GiB | "
+                      f"Context length: {model['context_length']} | Model usage on GPU: {model_on_gpu:.0%}" 
+                      f" | Model usage on card: {model_on_card:.0%} | Spill: {model['spill']/2**30:.1f} GiB, expect slow decode")
+            else:
+                print(f"Model name: {model['name']} | Model size: {model_size:.1f} GiB | Parameter size: {model['param_size']}" 
+                      f" | VRAM: {vram_size:.1f} GiB | Context length: {model['context_length']} | Model usage on GPU: {model_on_gpu:.0%} | "
+                      f"Model usage on card: {model_on_card:.0%} | Spill: No Spill")
 
             
 def collect():
     props = {}
-    list_ollama_models = ollama_models() or []
+    raw_list_ollama_models = ollama_models()
+    props["ollama_up"] = raw_list_ollama_models is not None
+    list_ollama_models = raw_list_ollama_models or []
+
 
     blob_to_model = {}
     for m in list_ollama_models:
