@@ -7,6 +7,16 @@ import time
 
 OLLAMA_HOST = "http://localhost:11434"
 
+
+def gpu_static(h):
+    name  = nv.nvmlDeviceGetName(h)
+    limit = nv.nvmlDeviceGetEnforcedPowerLimit(h) / 1000
+    bus  = nv.nvmlDeviceGetMemoryBusWidth(h) # bits
+    mclk = nv.nvmlDeviceGetMaxClockInfo(h, nv.NVML_CLOCK_MEM)  # MHz
+    bw   = bus / 8 * mclk * 1e6 * 2 / 1e9        # GB/s
+    props = {"name": name,  "limit": limit, "bandwidth": bw}
+    return props
+
 def ollama_models(host=OLLAMA_HOST):
     try:
         res = requests.get(f"{host}/api/ps", timeout=2)
@@ -49,17 +59,18 @@ def model_blob(name, host=OLLAMA_HOST):
         return None
 
 
-def render(snap):
+def render(static, snap):
+    name = static["name"]
+    limit = static["limit"]
+    bandwidth = static["bandwidth"]
+ 
     g = snap["gpu"]
-    name = g["name"]
     temp = g["temp"]
     power = g["power"]
-    limit = g["limit"]
     mem_used = g["mem_used"]
     mem_total = g["mem_total"]
     gpu_util = g["gpu_util"]
     mem_bus_util = g["mem_bus_util"]
-    bandwidth = g["bandwidth"]
 
     print("Overall GPU figures")
     print(f"Name: {name} | Temp: {temp} degree celsius | Power: {power:.0f} / Limit: {limit:.0f} W")
@@ -118,19 +129,13 @@ def collect(h):
         if model_blob_name:
             blob_to_model[model_blob_name] = m["name"]
     
-    name  = nv.nvmlDeviceGetName(h)
     temp  = nv.nvmlDeviceGetTemperature(h, nv.NVML_TEMPERATURE_GPU)
     power = nv.nvmlDeviceGetPowerUsage(h) / 1000 # mW -> W
-    limit = nv.nvmlDeviceGetEnforcedPowerLimit(h) / 1000
     mem   = nv.nvmlDeviceGetMemoryInfo(h)
     util  = nv.nvmlDeviceGetUtilizationRates(h)
-    bus  = nv.nvmlDeviceGetMemoryBusWidth(h) # bits
-    mclk = nv.nvmlDeviceGetMaxClockInfo(h, nv.NVML_CLOCK_MEM)  # MHz
-    bw   = bus / 8 * mclk * 1e6 * 2 / 1e9        # GB/s
-
     # store GPU props here. 
-    props["gpu"] = {"name": name, "temp": temp, "power": power, "limit": limit, "mem_used": mem.used, 
-                    "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory , "bandwidth": bw}
+    props["gpu"] = {"temp": temp, "power": power, "mem_used": mem.used, 
+                    "mem_total": mem.total, "gpu_util": util.gpu, "mem_bus_util": util.memory }
 
     procs = nv.nvmlDeviceGetComputeRunningProcesses(h) + nv.nvmlDeviceGetGraphicsRunningProcesses(h)
     proc_details = []
@@ -174,18 +179,19 @@ def main():
     nv.nvmlInit()
     try:
         h = nv.nvmlDeviceGetHandleByIndex(0)
+        static = gpu_static(h)
         if args.watch:
             try:
                 while True:
                     props = collect(h)
                     print("\033[H\033[2J", end="")
-                    render(props)
+                    render(static, props)
                     time.sleep(args.interval)
             except KeyboardInterrupt:
                 print()
                 return
         else:
-            render(collect(h))
+            render(static, collect(h))
 
     finally:
         nv.nvmlShutdown()
