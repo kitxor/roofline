@@ -12,21 +12,32 @@ how fast tokens can be generated etc.
 RTX 3060 12 GB with `qwen3:14b` loaded in Ollama:
 
 ```
-NAME: NVIDIA GeForce RTX 3060 | temp: 38 degree celsius | power: 27/limit: 170 W
-VRAM: 10.4/12.0 GiB (87%) | GPU: 41% | mem-bus: 14%
+Overall GPU figures
+Name: NVIDIA GeForce RTX 3060 | Temp: 36 degree celsius | Power: 15 / Limit: 170 W
+VRAM: 11.0/12.0 GiB (92%) | GPU: 14% | Mem-bus: 23%
 Bandwidth ceiling: 360 GB/s
-llama-server pid: 18924 | Model Label: qwen3:14b | used GPU Memory 9064.0 MiB
-Xorg pid: 2475 | used GPU Memory 956.7 MiB
-gnome-shell pid: 2639 | used GPU Memory 61.7 MiB
-qwen3:14b | 8.7 GiB | GPU 100% | ctx: 4096 | param size: 14.8B
-SPILL: there is no spill
+                       Processes
+┏━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┓
+┃ Process      ┃    PID ┃ Model Name ┃ Used GPU Memory ┃
+┡━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━┩
+│ llama-server │ 149821 │ qwen3:14b  │        9070 MiB │
+│ Xorg         │   2465 │            │         949 MiB │
+│ gnome-shell  │   2633 │            │         228 MiB │
+└──────────────┴────────┴────────────┴─────────────────┘
+                                     Models
+┏━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━┳━━━━━━━━━┳━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━┓
+┃ Model     ┃    Size ┃ Param ┃    VRAM ┃  Ctx ┃ On GPU* ┃ Card share** ┃ Spill ┃
+┡━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━╇━━━━━━━━━╇━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━┩
+│ qwen3:14b │ 8.7 GiB │ 14.8B │ 8.7 GiB │ 4096 │    100% │          73% │       │
+└───────────┴─────────┴───────┴─────────┴──────┴─────────┴──────────────┴───────┘
+* share of the model in VRAM; <100% = spilled to CPU
+** share of total VRAM
 ```
 
 ## Install
 
 ```sh
 uv tool install roofline     # or: pipx install roofline / pip install roofline
-roofline
 ```
 
 Or try it without installing:
@@ -34,6 +45,17 @@ Or try it without installing:
 ```sh
 uvx roofline
 ```
+
+## Usage
+
+```sh
+roofline              # one snapshot
+roofline -w           # live view, refreshes every second until Ctrl-C
+roofline -w -n 0.5    # live view, refresh every 0.5 s
+```
+
+Run `roofline -w` in one terminal while you chat with a model in another, and
+watch GPU util, memory-bus util and power jump while it generates.
 
 ## Requirements
 
@@ -50,7 +72,7 @@ uvx roofline
 - VRAM used / total
 - GPU util and memory-bus util
 - **Bandwidth ceiling**: the peak memory bandwidth of the card, computed as
-  `bus width (bytes per transfer) x effective memory data rate (transfer per second)`. 
+  `bus width (bytes per transfer) x effective memory data rate (transfers per second)`. 
   Example: RTX 3060 bandwidth ceiling =  360 GB/s.
 
 **Processes**
@@ -59,8 +81,13 @@ uvx roofline
   serving
 
 **Ollama models** (from `/api/ps`)
-- Size, share of the model on the GPU, context length, parameter count
-- A warning when part of the model has spilled from the GPU into system RAM
+- Size, parameter count, VRAM used, context length
+- **On GPU**: how much of the model is in VRAM. Below 100% means part of it
+  spilled to system RAM and runs on the CPU.
+- **Card share**: how much of the card's total VRAM the model takes, i.e. how
+  much room is left for a second model or a longer context.
+- **Spill**: how many GiB ended up in system RAM
+- Says so explicitly when Ollama isn't running or no model is loaded
 
 ## Reading the numbers
 
@@ -81,11 +108,13 @@ Fixes: smaller quantization, shorter context, or a smaller model.
 
 ## Roadmap
 
+- [x] Live view (`--watch`)
+- [x] Tables for processes and models
+- [ ] Colors, usage bars and sparklines for the live view
 - [ ] Show the runner's config: context size, KV cache type, flash attention,
       parallel slots
 - [ ] Benchmark: time to first token, prefill tok/s, decode tok/s
 - [ ] Efficiency: measured decode speed as a % of the bandwidth ceiling
-- [ ] Nicer terminal UI
 - [ ] AMD GPUs
 
 ## License
