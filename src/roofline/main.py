@@ -3,10 +3,26 @@ import requests
 from pathlib import Path
 import argparse
 import time
-
+from rich import print
+from rich.table import Table
+from rich.console import Console
+console = Console(highlight=False)
 
 OLLAMA_HOST = "http://localhost:11434"
 
+def level(value, warn, crit):
+    if value < warn:
+        return 'green'
+    elif warn <= value < crit:
+        return 'yellow'
+    else:
+        return 'red'
+
+def bar(fraction, width=10):
+    return 
+
+def sparkline(values):
+    return 
 
 def gpu_static(h):
     name  = nv.nvmlDeviceGetName(h)
@@ -58,6 +74,43 @@ def model_blob(name, host=OLLAMA_HOST):
     except OSError:
         return None
 
+def proc_table(snap):
+    t = Table(title='Processes')
+    t.add_column('Process')
+    t.add_column('PID', justify='right')
+    t.add_column('Model Name')
+    t.add_column('Used GPU Memory', justify='right')
+    proc_list = snap.get("procs")
+    for proc in proc_list:
+        used_gpu_memory = (proc['used_gpu_memory'] or 0)/2**20 # use MiB here not GiB; most processes run in MBs
+        t.add_row(proc['pname'], f"{proc['pid']}", f"{proc['model_label'] or ''}", f"{used_gpu_memory:.0f} MiB")
+
+    return t 
+
+def model_table(model_list, mem_total):
+    t = Table(title='Models', caption="* share of the model in VRAM; <100% = spilled to CPU\n** share of total VRAM" , caption_justify='left')
+    t.add_column('Model', no_wrap=True)
+    t.add_column('Size', justify='right')
+    t.add_column('Param', justify='right')
+    t.add_column('VRAM', justify='right')
+    t.add_column('Ctx', justify='right')
+    t.add_column('On GPU*', justify='right')
+    t.add_column('Card share**', justify='right')
+    t.add_column('Spill', justify='right')
+ 
+    for model in model_list:
+        model_size = model['size']/2**30
+        vram_size = model['vram']/2**30
+        # 20 GB model has 11 GB sitting in VRAM 
+        # 11/20 = 55%, rest 45% sits in system RAM and runs on CPU, slowing down decode
+        model_on_gpu = model['vram']/model['size']
+
+        # of the card's 12 GB how much does the model take
+        # 11/12 = 92% leaving 1 GiB for everything else
+        model_on_card= model['vram']/mem_total # model share on card.
+        t.add_row(model['name'], f"{model_size:.1f} GiB", f"{model['param_size']}", f"{vram_size:.1f} GiB", 
+                  str(model['context_length']), f"{model_on_gpu:.0%}", f"{model_on_card:.0%}", f"{model['spill']/2**30:.1f} GiB" if model['spill'] > 0 else "" )
+    return t
 
 def render(static, snap):
     name = static["name"]
@@ -72,50 +125,23 @@ def render(static, snap):
     gpu_util = g["gpu_util"]
     mem_bus_util = g["mem_bus_util"]
 
-    print("Overall GPU figures")
-    print(f"Name: {name} | Temp: {temp} degree celsius | Power: {power:.0f} / Limit: {limit:.0f} W")
-    print(f"VRAM: {mem_used/2**30:.1f}/{mem_total/2**30:.1f} GiB ({mem_used/mem_total:.0%}) | GPU: {gpu_util}% | Mem-bus: {mem_bus_util}%")
-    print(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
+    console.print("[bold]Overall GPU figures [/]")
+    console.print(f"Name: {name} | Temp: {temp} degree celsius | Power: {power:.0f} / Limit: {limit:.0f} W")
+    console.print(f"VRAM: {mem_used/2**30:.1f}/{mem_total/2**30:.1f} GiB ({mem_used/mem_total:.0%}) | GPU: {gpu_util}% | Mem-bus: {mem_bus_util}%")
+    console.print(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
 
-    print("\nProcess Level figures")
-    proc_list = snap.get("procs")
-    for proc in proc_list:
-        used_gpu_memory = (proc['used_gpu_memory'] or 0)/2**20 # use MiB here not GiB; most processes run in MBs
-        if proc['model_label']:
-            print(f"Process: {proc['pname']} | PID: {proc['pid']} | Model Name: {proc['model_label']} | Used GPU memory: {used_gpu_memory:.1f} MiB")
-        else: # print procs without the model
-            print(f"Process: {proc['pname']} | PID: {proc['pid']} | Used GPU memory: {used_gpu_memory:.1f} MiB")
+    t = proc_table(snap)
+    console.print(t)
 
-    print("\nModel Level Figures")
     model_list = snap.get("models")
-
     if not snap["ollama_up"]:
-        print("Ollama is not running")
+        console.print("Ollama is not running")
     elif not model_list:
-        print("No models loaded")
+        console.print("No models loaded")
     else:
-        for model in model_list:
-            model_size = model['size']/2**30
-            vram_size = model['vram']/2**30
-            # 20 GB model has 11 GB sitting in VRAM 
-            # 11/20 = 55%, rest 45% sits in system RAM and runs on CPU, slowing down decode
-            model_on_gpu = model['vram']/model['size']
+        t = model_table(model_list, mem_total)
+        console.print(t)
 
-            # of the card's 12 GB how much does the model take
-            # 11/12 = 92% leaving 1 GiB for everything else
-            model_on_card= model['vram']/mem_total # model share on card.
-
-            if model['spill'] > 0:
-                print(f"Model name: {model['name']} | Model size: {model_size:.1f} GiB | " 
-                      f"Parameter size: {model['param_size']} | VRAM: {vram_size:.1f} GiB | "
-                      f"Context length: {model['context_length']} | Model usage on GPU: {model_on_gpu:.0%}" 
-                      f" | Model usage on card: {model_on_card:.0%} | Spill: {model['spill']/2**30:.1f} GiB, expect slow decode")
-            else:
-                print(f"Model name: {model['name']} | Model size: {model_size:.1f} GiB | Parameter size: {model['param_size']}" 
-                      f" | VRAM: {vram_size:.1f} GiB | Context length: {model['context_length']} | Model usage on GPU: {model_on_gpu:.0%} | "
-                      f"Model usage on card: {model_on_card:.0%} | Spill: No Spill")
-
-            
 def collect(h):
     props = {}
     raw_list_ollama_models = ollama_models()
@@ -150,7 +176,6 @@ def collect(h):
         proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory})
     
     props["procs"] = proc_details
-
 
 
     model_details = []

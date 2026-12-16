@@ -11,6 +11,7 @@ requires-python = ">=3.10"
 dependencies = [
     "nvidia-ml-py>=13.615.71",
     "requests>=2.34.2",
+    "rich>=15.0.0",
 ]
 keywords = ["llm", "gpu", "profiler", "ollama", "nvidia", "vram"]
 classifiers = [
