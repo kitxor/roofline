@@ -8,10 +8,12 @@ from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
 from rich import box
+from collections import deque
 
 console = Console(highlight=False)
 
 OLLAMA_HOST = "http://localhost:11434"
+BLOCKS = "▁▂▃▄▅▆▇"
 
 def level(value, warn, crit):
     if value < warn:
@@ -24,10 +26,17 @@ def level(value, warn, crit):
 def bar(fraction, width=10):
     fraction = min(max(fraction, 0), 1)
     filled = round(fraction * width)
-    return "█" * filled + "░" * (width - filled)
+    return "━" * filled + "[dim]" + "─" * (width - filled) + "[/]"
 
 def sparkline(values):
-    return 
+    arr = []
+    for v in values:
+        idx = round(v/100*6)
+        idx = min(max(idx, 0), 6)
+        arr.append(BLOCKS[idx])
+    result = "".join(arr)
+    return result
+
 
 def gpu_static(h):
     name  = nv.nvmlDeviceGetName(h)
@@ -117,7 +126,7 @@ def model_table(model_list, mem_total):
                   str(model['context_length']), f"{model_on_gpu:.0%}", f"{model_on_card:.0%}", f"{model['spill']/2**30:.1f} GiB" if model['spill'] > 0 else "" )
     return t
 
-def render(static, snap):
+def render(static, snap, history):
     parts = []
 
     name = static["name"]
@@ -130,6 +139,12 @@ def render(static, snap):
     mem_total = g["mem_total"]
     gpu_util = g["gpu_util"]
     mem_bus_util = g["mem_bus_util"]
+    if history:
+        spark_gpu = sparkline(history["gpu"]) 
+        spark_mem_bus = sparkline(history["mem_bus_util"]) 
+    else:
+        spark_gpu = ""
+        spark_mem_bus = ""
     
     core_metric = [] 
     level_temp = level(temp, 75, 85)
@@ -143,8 +158,9 @@ def render(static, snap):
     vram_c = level(vram_pct * 100, 85, 95)
     core_metric.append(f"{'VRAM:':<10} [{vram_c}]{bar(vram_pct)}[/]  [{vram_c}]{mem_used/2**30:.1f}[/] / {mem_total/2**30:.1f} GiB ({vram_pct:.0%})")
 
-    core_metric.append(f"{'GPU:':<10} {gpu_util}%")
-    core_metric.append(f"{'Mem-bus:':<10} {mem_bus_util}%")
+    core_metric.append("")
+    core_metric.append(f"{'GPU:':<10} {gpu_util:>3}%  {spark_gpu}")
+    core_metric.append(f"{'Mem-bus:':<10} {mem_bus_util:>3}%  {spark_mem_bus}")
     core_metric.append(f"{'Bandwidth:':<10} {bandwidth:.0f} GB/s ceiling")
     
     core_metric = "\n".join(core_metric)
@@ -216,6 +232,7 @@ def collect(h):
 
 
 def main():
+    history = {"gpu": deque(maxlen=30), "mem_bus_util": deque(maxlen=30)}
     parser = argparse.ArgumentParser(description="Profile local LLM inference on NVIDIA GPUs")
     parser.add_argument('-w', '--watch', action='store_true', help='refresh live stats until Ctrl-C')
     parser.add_argument('-n','--interval',type=float, default = 1.0, metavar='SECONDS', help='refresh live stats in watch mode (default: 1.0)')
@@ -234,12 +251,16 @@ def main():
                 with Live(console=console, auto_refresh=False) as live:
                     while True:
                         props = collect(h)
-                        live.update(render(static, props), refresh=True)
+
+                        history["gpu"].append(props["gpu"]["gpu_util"])
+                        history["mem_bus_util"].append(props["gpu"]["mem_bus_util"])
+
+                        live.update(render(static, props, history), refresh=True)
                         time.sleep(args.interval)
             except KeyboardInterrupt:
                 return
         else:
-            console.print(render(static, collect(h)))
+            console.print(render(static, collect(h), history))
 
     finally:
         nv.nvmlShutdown()

@@ -9,30 +9,37 @@ how fast tokens can be generated etc.
 
 ## Example
 
-RTX 3060 12 GB with `qwen3:14b` loaded in Ollama:
+RTX 3060 12 GB with `qwen3:14b` loaded in Ollama, while it's generating:
 
 ```
-Overall GPU figures
-Name: NVIDIA GeForce RTX 3060 | Temp: 36 degree celsius | Power: 15 / Limit: 170 W
-VRAM: 11.0/12.0 GiB (92%) | GPU: 14% | Mem-bus: 23%
-Bandwidth ceiling: 360 GB/s
-                       Processes
-┏━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┓
-┃ Process      ┃    PID ┃ Model Name ┃ Used GPU Memory ┃
-┡━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━┩
-│ llama-server │ 149821 │ qwen3:14b  │        9070 MiB │
-│ Xorg         │   2465 │            │         949 MiB │
-│ gnome-shell  │   2633 │            │         228 MiB │
-└──────────────┴────────┴────────────┴─────────────────┘
-                                     Models
-┏━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━┳━━━━━━━━━┳━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━┓
-┃ Model     ┃    Size ┃ Param ┃    VRAM ┃  Ctx ┃ On GPU* ┃ Card share** ┃ Spill ┃
-┡━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━╇━━━━━━━━━╇━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━┩
-│ qwen3:14b │ 8.7 GiB │ 14.8B │ 8.7 GiB │ 4096 │    100% │          73% │       │
-└───────────┴─────────┴───────┴─────────┴──────┴─────────┴──────────────┴───────┘
-* share of the model in VRAM; <100% = spilled to CPU
-** share of total VRAM
+╭────────── NVIDIA GeForce RTX 3060 ───────────╮
+│ Temp:      66 °C                             │
+│ Power:     ━━━━━━━━━━  170 / 170 W (100%)    │
+│ VRAM:      ━━━━━━━━━─  10.6 / 12.0 GiB (88%) │
+│                                              │
+│ GPU:        99%                              │
+│ Mem-bus:   100%                              │
+│ Bandwidth: 360 GB/s ceiling                  │
+╰──────────────────────────────────────────────╯
+╭────────────────────── Processes ──────────────────────╮
+│  Process      │   PID │ Model Name │ Used GPU Memory  │
+│ ──────────────┼───────┼────────────┼───────────────── │
+│  llama-server │ 31409 │ qwen3:14b  │        9070 MiB  │
+│  Xorg         │  2438 │            │         979 MiB  │
+│  gnome-shell  │  2606 │            │          66 MiB  │
+╰───────────────────────────────────────────────────────╯
+╭──────────────────────────────────── Models ─────────────────────────────────────╮
+│  Model     │    Size │ Param │    VRAM │  Ctx │ On GPU* │ Card share** │ Spill  │
+│ ───────────┼─────────┼───────┼─────────┼──────┼─────────┼──────────────┼─────── │
+│  qwen3:14b │ 8.7 GiB │ 14.8B │ 8.7 GiB │ 4096 │    100% │          73% │        │
+│ * share of the model in VRAM; <100% = spilled to CPU                            │
+│ ** share of total VRAM                                                          │
+╰─────────────────────────────────────────────────────────────────────────────────╯
 ```
+
+In the terminal, values are colored green / yellow / red by health (temperature,
+power, VRAM). In watch mode (`-w`), GPU and Mem-bus also get a sparkline of the
+last 30 samples.
 
 ## Install
 
@@ -68,9 +75,9 @@ watch GPU util, memory-bus util and power jump while it generates.
 ## What it shows
 
 **GPU**
-- Name, temperature, power draw against the power limit
-- VRAM used / total
-- GPU util and memory-bus util
+- Name, temperature, power draw against the power limit (with a usage bar)
+- VRAM used / total (with a usage bar)
+- GPU util and memory-bus util, with a sparkline history in watch mode
 - **Bandwidth ceiling**: the peak memory bandwidth of the card, computed as
   `bus width (bytes per transfer) x effective memory data rate (transfers per second)`. 
   Example: RTX 3060 bandwidth ceiling =  360 GB/s.
@@ -110,7 +117,7 @@ Fixes: smaller quantization, shorter context, or a smaller model.
 
 - [x] Live view (`--watch`)
 - [x] Tables for processes and models
-- [ ] Colors, usage bars and sparklines for the live view
+- [x] Colors, usage bars and sparklines for the live view
 - [ ] Show the runner's config: context size, KV cache type, flash attention,
       parallel slots
 - [ ] Benchmark: time to first token, prefill tok/s, decode tok/s
