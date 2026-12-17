@@ -6,6 +6,8 @@ import time
 from rich.table import Table
 from rich.console import Console, Group
 from rich.live import Live
+from rich.panel import Panel
+from rich import box
 
 console = Console(highlight=False)
 
@@ -76,7 +78,7 @@ def model_blob(name, host=OLLAMA_HOST):
         return None
 
 def proc_table(snap):
-    t = Table(title='Processes')
+    t = Table(box=box.MINIMAL, show_edge=False)
     t.add_column('Process')
     t.add_column('PID', justify='right')
     t.add_column('Model Name')
@@ -89,7 +91,7 @@ def proc_table(snap):
     return t 
 
 def model_table(model_list, mem_total):
-    t = Table(title='Models', caption="* share of the model in VRAM; <100% = spilled to CPU\n** share of total VRAM" , caption_justify='left')
+    t = Table(box=box.MINIMAL,show_edge = False, caption="* share of the model in VRAM; <100% = spilled to CPU\n** share of total VRAM" , caption_justify='left')
     t.add_column('Model', no_wrap=True)
     t.add_column('Size', justify='right')
     t.add_column('Param', justify='right')
@@ -126,24 +128,39 @@ def render(static, snap):
     mem_total = g["mem_total"]
     gpu_util = g["gpu_util"]
     mem_bus_util = g["mem_bus_util"]
+    
+    core_metric = [] 
+    level_temp = level(temp, 75, 85)
+    core_metric.append(f"Temp: [{level_temp}]{temp}[/] °C")
 
-    parts.append("[bold]Overall GPU figures [/]")
-    parts.append(f"Name: {name} | Temp: {temp} degree celsius | Power: {power:.0f} / Limit: {limit:.0f} W")
-    parts.append(f"VRAM: {mem_used/2**30:.1f}/{mem_total/2**30:.1f} GiB ({mem_used/mem_total:.0%}) | GPU: {gpu_util}% | Mem-bus: {mem_bus_util}%")
-    parts.append(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
+    power_pct = power / limit
+    power_c = level(power_pct * 100, 95, 101)
+    core_metric.append(f"Power: [{power_c}]{power:.0f}[/] / {limit:.0f} W ({power_pct:.0%})")
 
+    vram_pct = mem_used / mem_total
+    vram_c = level(vram_pct * 100, 85, 95)
+    core_metric.append(f"VRAM: [{vram_c}]{mem_used/2**30:.1f}[/] / {mem_total/2**30:.1f} GiB ({vram_pct:.0%})")
+
+    core_metric.append(f"GPU: {gpu_util}%")
+    core_metric.append(f"Mem-bus: {mem_bus_util}%")
+    core_metric.append(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
+    
+    core_metric = "\n".join(core_metric)
+    parts.append(Panel(core_metric, title=name, expand=False))
 
     t = proc_table(snap)
-    parts.append(t)
+
+    parts.append(Panel(t, title = 'Processes', expand=False))
 
     model_list = snap.get("models")
     if not snap["ollama_up"]:
-        parts.append("Ollama is not running")
+        parts.append(Panel("Ollama is not running", title='Models', expand = False))
+        
     elif not model_list:
-        parts.append("No models loaded")
+        parts.append(Panel("No models loaded", title='Models', expand=False))
     else:
         t = model_table(model_list, mem_total)
-        parts.append(t)
+        parts.append(Panel(t, title = 'Models', expand=False))
 
     return Group(*parts)
 
