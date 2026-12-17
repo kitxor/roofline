@@ -22,7 +22,9 @@ def level(value, warn, crit):
         return 'red'
 
 def bar(fraction, width=10):
-    return 
+    fraction = min(max(fraction, 0), 1)
+    filled = round(fraction * width)
+    return "█" * filled + "░" * (width - filled)
 
 def sparkline(values):
     return 
@@ -131,19 +133,19 @@ def render(static, snap):
     
     core_metric = [] 
     level_temp = level(temp, 75, 85)
-    core_metric.append(f"Temp: [{level_temp}]{temp}[/] °C")
+    core_metric.append(f"{'Temp:':<10} [{level_temp}]{temp}[/] °C")
 
     power_pct = power / limit
     power_c = level(power_pct * 100, 95, 101)
-    core_metric.append(f"Power: [{power_c}]{power:.0f}[/] / {limit:.0f} W ({power_pct:.0%})")
+    core_metric.append(f"{'Power:':<10} [{power_c}]{bar(power_pct)}[/]  [{power_c}]{power:.0f}[/] / {limit:.0f} W ({power_pct:.0%})")
 
     vram_pct = mem_used / mem_total
     vram_c = level(vram_pct * 100, 85, 95)
-    core_metric.append(f"VRAM: [{vram_c}]{mem_used/2**30:.1f}[/] / {mem_total/2**30:.1f} GiB ({vram_pct:.0%})")
+    core_metric.append(f"{'VRAM:':<10} [{vram_c}]{bar(vram_pct)}[/]  [{vram_c}]{mem_used/2**30:.1f}[/] / {mem_total/2**30:.1f} GiB ({vram_pct:.0%})")
 
-    core_metric.append(f"GPU: {gpu_util}%")
-    core_metric.append(f"Mem-bus: {mem_bus_util}%")
-    core_metric.append(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
+    core_metric.append(f"{'GPU:':<10} {gpu_util}%")
+    core_metric.append(f"{'Mem-bus:':<10} {mem_bus_util}%")
+    core_metric.append(f"{'Bandwidth:':<10} {bandwidth:.0f} GB/s ceiling")
     
     core_metric = "\n".join(core_metric)
     parts.append(Panel(core_metric, title=name, expand=False))
