@@ -3,9 +3,10 @@ import requests
 from pathlib import Path
 import argparse
 import time
-from rich import print
 from rich.table import Table
-from rich.console import Console
+from rich.console import Console, Group
+from rich.live import Live
+
 console = Console(highlight=False)
 
 OLLAMA_HOST = "http://localhost:11434"
@@ -113,10 +114,11 @@ def model_table(model_list, mem_total):
     return t
 
 def render(static, snap):
+    parts = []
+
     name = static["name"]
     limit = static["limit"]
     bandwidth = static["bandwidth"]
- 
     g = snap["gpu"]
     temp = g["temp"]
     power = g["power"]
@@ -125,22 +127,25 @@ def render(static, snap):
     gpu_util = g["gpu_util"]
     mem_bus_util = g["mem_bus_util"]
 
-    console.print("[bold]Overall GPU figures [/]")
-    console.print(f"Name: {name} | Temp: {temp} degree celsius | Power: {power:.0f} / Limit: {limit:.0f} W")
-    console.print(f"VRAM: {mem_used/2**30:.1f}/{mem_total/2**30:.1f} GiB ({mem_used/mem_total:.0%}) | GPU: {gpu_util}% | Mem-bus: {mem_bus_util}%")
-    console.print(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
+    parts.append("[bold]Overall GPU figures [/]")
+    parts.append(f"Name: {name} | Temp: {temp} degree celsius | Power: {power:.0f} / Limit: {limit:.0f} W")
+    parts.append(f"VRAM: {mem_used/2**30:.1f}/{mem_total/2**30:.1f} GiB ({mem_used/mem_total:.0%}) | GPU: {gpu_util}% | Mem-bus: {mem_bus_util}%")
+    parts.append(f"Bandwidth ceiling: {bandwidth:.0f} GB/s")
+
 
     t = proc_table(snap)
-    console.print(t)
+    parts.append(t)
 
     model_list = snap.get("models")
     if not snap["ollama_up"]:
-        console.print("Ollama is not running")
+        parts.append("Ollama is not running")
     elif not model_list:
-        console.print("No models loaded")
+        parts.append("No models loaded")
     else:
         t = model_table(model_list, mem_total)
-        console.print(t)
+        parts.append(t)
+
+    return Group(*parts)
 
 def collect(h):
     props = {}
@@ -207,16 +212,15 @@ def main():
         static = gpu_static(h)
         if args.watch:
             try:
-                while True:
-                    props = collect(h)
-                    print("\033[H\033[2J", end="")
-                    render(static, props)
-                    time.sleep(args.interval)
+                with Live(console=console, auto_refresh=False) as live:
+                    while True:
+                        props = collect(h)
+                        live.update(render(static, props), refresh=True)
+                        time.sleep(args.interval)
             except KeyboardInterrupt:
-                print()
                 return
         else:
-            render(static, collect(h))
+            console.print(render(static, collect(h)))
 
     finally:
         nv.nvmlShutdown()
