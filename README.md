@@ -27,6 +27,9 @@ RTX 3060 12 GB with `qwen3:14b` loaded in Ollama, while it's generating:
 │  llama-server │ 31409 │ qwen3:14b  │        9070 MiB  │
 │  Xorg         │  2438 │            │         979 MiB  │
 │  gnome-shell  │  2606 │            │          66 MiB  │
+│                                                       │
+│  Runner                                               │
+│  qwen3:14b  ctx 4096 · slots 1 · KV q8_0/q8_0 · FA on │
 ╰───────────────────────────────────────────────────────╯
 ╭──────────────────────────────────── Models ─────────────────────────────────────╮
 │  Model     │    Size │ Param │    VRAM │  Ctx │ On GPU* │ Card share** │ Spill  │
@@ -86,6 +89,17 @@ watch GPU util, memory-bus util and power jump while it generates.
 - VRAM used by every process on the GPU
 - Ollama's `llama-server` runner processes are labelled with the model they're
   serving
+- **Runner**: the config each `llama-server` was started with, read from its
+  command line:
+  - `ctx`: context size in tokens (`-c`). The KV cache for all of it is
+    reserved in VRAM when the model loads, even before you type anything.
+  - `slots`: parallel request slots (`-np`). The context is shared out
+    across them.
+  - `KV`: data type of the K and V cache (`--cache-type-k/v`). `q8_0` takes
+    about half the VRAM of `f16`.
+  - `FA`: flash attention (`--flash-attn`). Ollama needs it on before it
+    allows a quantized KV cache.
+  - `-` means the flag wasn't passed, so llama-server's default applies.
 
 **Ollama models** (from `/api/ps`)
 - Size, parameter count, VRAM used, context length
@@ -118,7 +132,7 @@ Fixes: smaller quantization, shorter context, or a smaller model.
 - [x] Live view (`--watch`)
 - [x] Tables for processes and models
 - [x] Colors, usage bars and sparklines for the live view
-- [ ] Show the runner's config: context size, KV cache type, flash attention,
+- [x] Show the runner's config: context size, KV cache type, flash attention,
       parallel slots
 - [ ] Benchmark: time to first token, prefill tok/s, decode tok/s
 - [ ] Efficiency: measured decode speed as a % of the bandwidth ceiling

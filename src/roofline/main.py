@@ -55,12 +55,16 @@ def ollama_models(host=OLLAMA_HOST):
     except OSError:
         return None
 
-def runner_blob(pid):
+def runner_args(pid):
     # tr '\0' ' ' < /proc/21399/cmdline; echo
-    full_cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+    try:
+        full_cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return []
 
     arg_list = full_cmd.split(b"\0") #args are separated by null bytes
-    arg_list = [arg.decode() for arg in arg_list]
+    result = [elem.decode() for elem in arg_list]
+    return result
 
     # SAMPLE CMD  OUTPUT
     # /usr/local/lib/ollama/llama-server 
@@ -69,12 +73,13 @@ def runner_blob(pid):
     # --no-log-prefix --no-log-timestamps --no-jinja --chat-template chatml 
     # --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on -b 512 -ub 512 --context-shift --keep 4  
 
-    if "--model" in arg_list:
-        idx = arg_list.index("--model")
-        # the part we care about:  --model /usr/share/ollama/.ollama/models/blobs/sha256-a8cc1361f3145dc01f6d77c6c82c9116b9ffe3c97b34716fe20418455876c40e 
-        return arg_list[idx+1]
-    else:
+def flag_value(args, flag):
+    if flag not in args:
         return None
+    idx = args.index(flag)
+    if idx + 1 < len(args):
+        return args[idx + 1]
+    return None
    
 def model_blob(name, host=OLLAMA_HOST):
     try:
@@ -100,6 +105,31 @@ def proc_table(snap):
         t.add_row(proc['pname'], f"{proc['pid']}", f"{proc['model_label'] or ''}", f"{used_gpu_memory:.0f} MiB")
 
     return t 
+
+
+def runner_lines(snap):
+    lines =[]
+    for proc in snap["procs"]:
+        if proc["runner"]:
+            if proc["model_label"]:
+                model_name = proc["model_label"]
+            else:
+                model_name = str(proc["pid"])
+            runner = proc["runner"]
+            ctx = runner["ctx"]
+            parallel = runner["parallel"]
+            cache_k = runner["cache_k"]
+            cache_v = runner["cache_v"]
+            flash_attn = runner["flash_attn"]
+            # <ai code start>
+            runner_str = (f" {model_name}  [dim]ctx[/] {ctx or '-'} · [dim]slots[/] {parallel or '-'} · "
+                          f"[dim]KV[/] {cache_k or '-'}/{cache_v or '-'} · [dim]FA[/] {flash_attn or '-'}")
+            # <ai code end>
+            lines.append(runner_str)
+        else:
+            continue
+    return lines
+
 
 def model_table(model_list, mem_total):
     t = Table(box=box.MINIMAL,show_edge = False, caption="* share of the model in VRAM; <100% = spilled to CPU\n** share of total VRAM" , caption_justify='left')
@@ -140,13 +170,13 @@ def render(static, snap, history):
     gpu_util = g["gpu_util"]
     mem_bus_util = g["mem_bus_util"]
     if history:
-        spark_gpu = sparkline(history["gpu"]) 
-        spark_mem_bus = sparkline(history["mem_bus_util"]) 
+        spark_gpu = sparkline(history["gpu"])
+        spark_mem_bus = sparkline(history["mem_bus_util"])
     else:
         spark_gpu = ""
         spark_mem_bus = ""
-    
-    core_metric = [] 
+
+    core_metric = []
     level_temp = level(temp, 75, 85)
     core_metric.append(f"{'Temp:':<10} [{level_temp}]{temp}[/] °C")
 
@@ -162,18 +192,22 @@ def render(static, snap, history):
     core_metric.append(f"{'GPU:':<10} {gpu_util:>3}%  {spark_gpu}")
     core_metric.append(f"{'Mem-bus:':<10} {mem_bus_util:>3}%  {spark_mem_bus}")
     core_metric.append(f"{'Bandwidth:':<10} {bandwidth:.0f} GB/s ceiling")
-    
+
     core_metric = "\n".join(core_metric)
     parts.append(Panel(core_metric, title=name, expand=False))
 
     t = proc_table(snap)
-
-    parts.append(Panel(t, title = 'Processes', expand=False))
-
+    runner_info = runner_lines(snap)
+    if runner_info:
+        # <ai code start>
+        parts.append(Panel(Group(t, "", " [bold]Runner[/]", *runner_info), title = 'Processes', expand=False))
+        # <ai code end>
+    else:
+        parts.append(Panel(t, title='Processes', expand=False))
     model_list = snap.get("models")
     if not snap["ollama_up"]:
         parts.append(Panel("Ollama is not running", title='Models', expand = False))
-        
+
     elif not model_list:
         parts.append(Panel("No models loaded", title='Models', expand=False))
     else:
@@ -209,11 +243,22 @@ def collect(h):
         pname =  open(f"/proc/{p.pid}/comm").read().strip()
 
         model_label = None
+        runner = None
         if pname == "llama-server":
-            blob = runner_blob(p.pid)
+            args = runner_args(p.pid)
+            blob = flag_value(args, "--model")
             if blob:
                 model_label = blob_to_model.get(blob)
-        proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory})
+            runner = {
+                "ctx": flag_value(args, "-c"),
+                "parallel": flag_value(args, "-np"),
+                "cache_k": flag_value(args, "--cache-type-k"),
+                "cache_v": flag_value(args, "--cache-type-v"),
+                "flash_attn": flag_value(args, "--flash-attn"),
+            }
+        proc_details.append({"pname": pname, "pid": p.pid, "model_label":model_label, "used_gpu_memory":p.usedGpuMemory,
+                             "runner": runner,
+                             })
     
     props["procs"] = proc_details
 
