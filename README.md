@@ -31,13 +31,13 @@ RTX 3060 12 GB with `qwen3:14b` loaded in Ollama, while it's generating:
 │  Runner                                               │
 │  qwen3:14b  ctx 4096 · slots 1 · KV q8_0/q8_0 · FA on │
 ╰───────────────────────────────────────────────────────╯
-╭──────────────────────────────────── Models ─────────────────────────────────────╮
-│  Model     │    Size │ Param │    VRAM │  Ctx │ On GPU* │ Card share** │ Spill  │
-│ ───────────┼─────────┼───────┼─────────┼──────┼─────────┼──────────────┼─────── │
-│  qwen3:14b │ 8.7 GiB │ 14.8B │ 8.7 GiB │ 4096 │    100% │          73% │        │
-│ * share of the model in VRAM; <100% = spilled to CPU                            │
-│ ** share of total VRAM                                                          │
-╰─────────────────────────────────────────────────────────────────────────────────╯
+╭───────────────────────────────────────── Models ──────────────────────────────────────────╮
+│  Model     │    Size │ Param │    VRAM │      KV │  Ctx │ On GPU* │ Card share** │ Spill  │
+│ ───────────┼─────────┼───────┼─────────┼─────────┼──────┼─────────┼──────────────┼─────── │
+│  qwen3:14b │ 8.7 GiB │ 14.8B │ 8.7 GiB │ 340 MiB │ 4096 │    100% │          73% │        │
+│ * share of the model in VRAM; <100% = spilled to CPU                                      │
+│ ** share of total VRAM                                                                    │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 In the terminal, values are colored green / yellow / red by health (temperature,
@@ -103,6 +103,12 @@ watch GPU util, memory-bus util and power jump while it generates.
 
 **Ollama models** (from `/api/ps`)
 - Size, parameter count, VRAM used, context length
+- **KV**: estimated size of the KV cache, i.e. how much of the VRAM is reserved
+  for context rather than weights. Computed from the model's architecture (from
+  `/api/show`) and the runner's context size and cache type:
+  `layers × kv_heads × (key_len × K bytes + value_len × V bytes) × ctx`.
+  For hybrid models (e.g. Qwen3.5) only the full-attention layers are counted.
+  Empty when the runner config or metadata isn't available.
 - **On GPU**: how much of the model is in VRAM. Below 100% means part of it
   spilled to system RAM and runs on the CPU.
 - **Card share**: how much of the card's total VRAM the model takes, i.e. how
@@ -134,6 +140,7 @@ Fixes: smaller quantization, shorter context, or a smaller model.
 - [x] Colors, usage bars and sparklines for the live view
 - [x] Show the runner's config: context size, KV cache type, flash attention,
       parallel slots
+- [x] KV cache size per model
 - [ ] Benchmark: time to first token, prefill tok/s, decode tok/s
 - [ ] Efficiency: measured decode speed as a % of the bandwidth ceiling
 - [ ] AMD GPUs
