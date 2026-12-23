@@ -59,10 +59,8 @@ def runner_lines(snap):
             cache_k = runner["cache_k"]
             cache_v = runner["cache_v"]
             flash_attn = runner["flash_attn"]
-            # <ai code start>
             runner_str = (f" {model_name}  [dim]ctx[/] {ctx or '-'} · [dim]slots[/] {parallel or '-'} · "
                           f"[dim]KV[/] {cache_k or '-'}/{cache_v or '-'} · [dim]FA[/] {flash_attn or '-'}")
-            # <ai code end>
             lines.append(runner_str)
         else:
             continue

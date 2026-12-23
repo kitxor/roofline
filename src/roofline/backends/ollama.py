@@ -30,3 +30,26 @@ def blob(model_meta):
                 return tok
     else:
         return None
+
+
+def bench(model, prompt, host=OLLAMA_HOST):
+    try:
+        # num_predict : keeping output length fixed
+        # temperature : keeping it 0 ; gives the same output every time
+        res = requests.post(f"{host}/api/generate", json={
+            "model": model, "prompt": prompt, "stream": False, "options": {"num_predict": 200, "temperature": 0}},
+                            timeout=300)
+        res_json = res.json()
+        if 'error' in res_json:
+            return {"error": res_json['error']}
+        else:
+            # load_duration, prompt_eval_count, prompt_eval_duration,
+            # eval_count, eval_duration, prompt_eval_cached_count
+            return {"load_duration": res_json.get("load_duration"),
+                    "prompt_eval_count": res_json.get("prompt_eval_count"),
+                    "prompt_eval_duration": res_json.get("prompt_eval_duration"),
+                    "eval_count": res_json.get("eval_count"),
+                    "eval_duration": res_json.get("eval_duration"),
+                    "prompt_eval_cached_count": res_json.get("prompt_eval_cached_count", 0), }
+    except (OSError, ValueError):
+        return None

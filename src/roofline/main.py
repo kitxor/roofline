@@ -5,7 +5,7 @@ from collections import deque
 from rich.console import Console
 from rich.live import Live
 
-from roofline import gpu, render, collect
+from roofline import gpu, render, collect, bench
 
 console = Console(highlight=False)
 
@@ -16,17 +16,37 @@ def main():
     parser.add_argument('-w', '--watch', action='store_true', help='refresh live stats until Ctrl-C')
     parser.add_argument('-n', '--interval', type=float, default=1.0, metavar='SECONDS',
                         help='refresh live stats in watch mode (default: 1.0)')
+    sub = parser.add_subparsers(dest="command")
+    bench_p = sub.add_parser("bench", help="measure TTFT, prefill and decode speed")
+    bench_p.add_argument("model", help="Ollama model name, e.g. qwen2.5:7b")
+    bench_p.add_argument("-r", "--runs", type=int, default=3, metavar="N",
+                         help="measured runs after warm-up (default: 3)")
 
     args = parser.parse_args()
 
     if args.interval <= 0:
         parser.error('interval must be > 0')
+    if args.command == "bench" and args.runs < 1:
+        parser.error('runs must be >= 1')
 
     gpu.init()
     try:
         h = gpu.handle()
         static = gpu.static(h)
-        if args.watch:
+
+        if args.command == "bench":
+            console.print(f"Benchmarking {args.model} on {args.runs} runs...")
+            result = bench.run(args.model, args.runs)
+            if result is None:
+                console.print("Ollama is not running.")
+                return 1
+            elif 'error' in result:
+                console.print(result.get("error"))
+                return 1
+            else:
+                console.print(result)
+
+        elif args.watch:
             try:
                 with Live(console=console, auto_refresh=False) as live:
                     while True:
