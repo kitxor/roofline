@@ -1,5 +1,6 @@
 import statistics
 import uuid
+
 from roofline.backends import ollama
 
 PROMPT = """
@@ -80,9 +81,11 @@ def get_median(results, key):
         return None
 
 
-def run(model, runs=3):
+def run(model, runs=3, progress=None):
     # warmup
     salt = uuid.uuid4().hex
+    if progress:
+        progress("warm up (loads the model if required)")
     warm = ollama.bench(model, f"[{salt}]: " + PROMPT)
     if not warm or 'error' in warm:
         return warm  # ollama down or bad model : stop here
@@ -92,6 +95,8 @@ def run(model, runs=3):
     # measure
     results = []
     for i in range(runs):
+        if progress:
+            progress(f"run {i + 1}/{runs}")
         salt = uuid.uuid4().hex
         raw = ollama.bench(model, f"[{salt}]: " + PROMPT)
         if not raw or 'error' in raw:
@@ -102,5 +107,12 @@ def run(model, runs=3):
     ttft_s = get_median(results, "ttft_s")
     prefill_tps = get_median(results, "prefill_tps")
     decode_tps = get_median(results, "decode_tps")
+    # guard 2 against any other user/process loading the model while benchmarking is running
+    reloaded = any(r['load_s'] is not None and r['load_s'] > 0.5 for r in results)
+    benchmark = {"load_s": load_s, "ttft_s": ttft_s, "prefill_tps": prefill_tps, "decode_tps": decode_tps,
+                 "reloaded": reloaded}
 
-    return {"load_s": load_s, "ttft_s": ttft_s, "prefill_tps": prefill_tps, "decode_tps": decode_tps}
+    model_weight = ollama.weight_bytes(model)
+    benchmark["weight_bytes"] = model_weight
+
+    return benchmark

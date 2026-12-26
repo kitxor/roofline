@@ -142,9 +142,7 @@ def render(static, snap, history):
     t = proc_table(snap)
     runner_info = runner_lines(snap)
     if runner_info:
-        # <ai code start>
         parts.append(Panel(Group(t, "", " [bold]Runner[/]", *runner_info), title='Processes', expand=False))
-        # <ai code end>
     else:
         parts.append(Panel(t, title='Processes', expand=False))
     model_list = snap.get("models")
@@ -158,3 +156,55 @@ def render(static, snap, history):
         parts.append(Panel(t, title='Models', expand=False))
 
     return Group(*parts)
+
+
+def bench_panel(model, result, bandwidth):
+    if result["weight_bytes"] is None:
+        ceiling = None
+        ceiling_str = f"{'Ceiling:':<11} {'-':>6}"
+    else:
+        ceiling = bandwidth * 1e9 / result['weight_bytes']
+        ceiling_str = f"{'Ceiling:':<11} {ceiling:>6.0f} tok/s"
+
+    load = result['load_s']
+    if load is None:
+        load_str = "[dim]Load: -[/]"
+    elif load < 0.1:
+        load_str = f"[dim]Load: {load:.1f} s (already loaded)[/]"
+    else:
+        load_str = f"[dim]Load: {load:.1f} s (cold load during warm-up)[/]"
+
+    ttft = result['ttft_s']
+    if ttft is not None:
+        ttft_str = f"{'TTFT:':<11} {ttft * 1000:>6.0f} ms"
+    else:
+        ttft_str = f"{'TTFT:':<11} {'-':>6}"
+
+    prefill = result['prefill_tps']
+    if prefill is not None:
+        prefill_str = f"{'Prefill:':<11} {prefill:>6.0f} tok/s"
+    else:
+        prefill_str = f"{'Prefill:':<11} {'-':>6}"
+
+    decode = result['decode_tps']
+    if decode is not None:
+        decode_str = f"{'Decode:':<11} {decode:>6.1f} tok/s"
+
+    else:
+        decode_str = f"{'Decode:':<11} {'-':>6}"
+
+    if decode is None or ceiling is None:
+        efficiency_str = f"{'Efficiency:':<11} {'-':>6}"
+    else:
+        efficiency = decode / ceiling
+        efficiency_str = f"{'Efficiency:':<11} {efficiency:>6.0%}  {bar(efficiency)}"
+
+    lines = [ttft_str, prefill_str, decode_str, ceiling_str, efficiency_str, "", load_str]
+    reloaded = result["reloaded"]
+    if reloaded:
+        lines.append(
+            "[yellow]warning: model was reloaded during the runs (another Ollama client?); TTFT is unreliable[/]")
+    show = "\n".join(lines)
+    panel = Panel(show, title=f'Benchmark · {model}', expand=False)
+
+    return panel

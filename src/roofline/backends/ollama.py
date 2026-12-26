@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import requests
 
 OLLAMA_HOST = "http://localhost:11434"
@@ -30,7 +32,15 @@ def blob(model_meta):
                 return tok
     else:
         return None
-
+def weight_bytes(model):
+    path = blob(show(model))
+    if path is None:
+        return None
+    try:
+        gguf_size = Path(path).stat().st_size
+        return gguf_size
+    except (OSError):
+        return None
 
 def bench(model, prompt, host=OLLAMA_HOST):
     try:

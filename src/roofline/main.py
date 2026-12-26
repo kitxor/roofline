@@ -6,6 +6,7 @@ from rich.console import Console
 from rich.live import Live
 
 from roofline import gpu, render, collect, bench
+from roofline.backends import ollama
 
 console = Console(highlight=False)
 
@@ -35,8 +36,13 @@ def main():
         static = gpu.static(h)
 
         if args.command == "bench":
-            console.print(f"Benchmarking {args.model} on {args.runs} runs...")
-            result = bench.run(args.model, args.runs)
+            loaded = ollama.models()
+            if loaded:
+                others = [elem["name"] for elem in loaded if elem["name"] != args.model]
+                if others:
+                    console.print(f"[dim]note: also loaded, sharing the GPU: {', '.join(others)}[/]")
+            with console.status(f"Benchmarking {args.model}...") as status:
+                result = bench.run(args.model, args.runs, progress=lambda msg: status.update(f"Benchmarking {args.model}: {msg}"))
             if result is None:
                 console.print("Ollama is not running.")
                 return 1
@@ -44,7 +50,7 @@ def main():
                 console.print(result.get("error"))
                 return 1
             else:
-                console.print(result)
+                console.print(render.bench_panel(args.model, result, static["bandwidth"]))
 
         elif args.watch:
             try:
