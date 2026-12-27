@@ -189,7 +189,6 @@ def bench_panel(model, result, bandwidth):
     decode = result['decode_tps']
     if decode is not None:
         decode_str = f"{'Decode:':<11} {decode:>6.1f} tok/s"
-
     else:
         decode_str = f"{'Decode:':<11} {'-':>6}"
 
@@ -204,6 +203,11 @@ def bench_panel(model, result, bandwidth):
     if reloaded:
         lines.append(
             "[yellow]warning: model was reloaded during the runs (another Ollama client?); TTFT is unreliable[/]")
+
+    if result["cpu_frac"] is not None and result["cpu_frac"] > 0:
+        cpu_frac_str = f"[dim]Note: {result['cpu_frac']:>.0%} of the model is on the CPU; that's why efficiency is low[/]"
+        lines.append(cpu_frac_str)
+
     show = "\n".join(lines)
     panel = Panel(show, title=f'Benchmark · {model}', expand=False)
 

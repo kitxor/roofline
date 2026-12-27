@@ -8,7 +8,8 @@ def runner_args(pid):
     except OSError:
         return []
 
-    arg_list = full_cmd.split(b"\0")  # args are separated by null bytes
+    # args are separated by null bytes, it ends with null byte as well, so let's strip it before splitting it.
+    arg_list = full_cmd.rstrip(b"\0").split(b"\0")
     result = [elem.decode() for elem in arg_list]
     return result
 

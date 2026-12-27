@@ -115,4 +115,11 @@ def run(model, runs=3, progress=None):
     model_weight = ollama.weight_bytes(model)
     benchmark["weight_bytes"] = model_weight
 
+    model_list = ollama.models() or [] # ollama.models can return None hence -> or []
+    target_model = [elem for elem in model_list if elem['name'] == model]
+    if target_model and target_model[0]["size"] > 0:
+        cpu_frac = 1 - target_model[0]["size_vram"] / target_model[0]["size"]
+    else:
+        cpu_frac = None
+    benchmark["cpu_frac"] = cpu_frac
     return benchmark
