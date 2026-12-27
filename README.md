@@ -7,6 +7,8 @@ and puts them side by side.  For example: what's using VRAM, how much of
 each model is actually on the GPU, and the memory bandwidth ceiling that limits
 how fast tokens can be generated etc.
 
+![roofline demo: snapshot, live view while generating, benchmark](https://raw.githubusercontent.com/kitxor/roofline/main/docs/demo.gif)
+
 ## Example
 
 RTX 3060 12 GB with `qwen3:14b` loaded in Ollama, while it's generating:
@@ -62,6 +64,8 @@ uvx roofline
 roofline              # one snapshot
 roofline -w           # live view, refreshes every second until Ctrl-C
 roofline -w -n 0.5    # live view, refresh every 0.5 s
+roofline bench qwen2.5:7b        # benchmark a model (warm-up + 3 runs)
+roofline bench qwen2.5:7b -r 5   # 5 measured runs
 ```
 
 Run `roofline -w` in one terminal while you chat with a model in another, and
@@ -116,6 +120,50 @@ watch GPU util, memory-bus util and power jump while it generates.
 - **Spill**: how many GiB ended up in system RAM
 - Says so explicitly when Ollama isn't running or no model is loaded
 
+## Benchmark
+
+`roofline bench MODEL` measures how fast an Ollama model actually runs on your
+card, and how close it gets to the bandwidth ceiling. Same RTX 3060:
+
+```
+╭──── Benchmark · qwen2.5:7b ────╮
+│ TTFT:          336 ms          │
+│ Prefill:      2266 tok/s       │
+│ Decode:       64.9 tok/s       │
+│ Ceiling:        77 tok/s       │
+│ Efficiency:    84%  ━━━━━━━━── │
+│                                │
+│ Load: 0.0 s (already loaded)   │
+╰────────────────────────────────╯
+```
+
+It sends one warm-up request (which loads the model if needed), then N measured
+runs (default 3) of the same ~760-token prompt, generating 200 tokens each with
+temperature 0. Each request gets a random prefix so the prompt cache can't skip
+the prefill. Numbers are the median of the runs, taken from Ollama's own
+timings.
+
+- **TTFT**: time to first token, i.e. how long you wait before text starts
+  appearing (prompt processing plus any load time)
+- **Prefill**: how fast the prompt is processed, in tokens/s. Compute-bound,
+  so it's usually far higher than decode.
+- **Decode**: how fast new tokens are generated, in tokens/s
+- **Ceiling**: the fastest decode can possibly be on this card:
+  `bandwidth ÷ model weight bytes` (the size of the GGUF file).
+  Example: 360 GB/s ÷ 4.68 GB ≈ 77 tok/s.
+- **Efficiency**: measured decode as a % of the ceiling. It never reaches 100%,
+  because each token also reads the KV cache and pays kernel overheads. A very
+  low value usually means part of the model spilled to the CPU.
+- **Load**: time to load the model into VRAM during the warm-up; not counted
+  in the other numbers.
+
+It also warns you when the numbers might be off:
+- A note before the run when **other models are loaded**: they share the GPU,
+  and Ollama may have to swap one out to make room.
+- A yellow warning when the model was **reloaded during the runs**, usually
+  because another Ollama client used a different model at the same time. TTFT
+  is unreliable then; run it again.
+
 ## Reading the numbers
 
 When a model generates text, each new token has to read
@@ -141,8 +189,8 @@ Fixes: smaller quantization, shorter context, or a smaller model.
 - [x] Show the runner's config: context size, KV cache type, flash attention,
       parallel slots
 - [x] KV cache size per model
-- [ ] Benchmark: time to first token, prefill tok/s, decode tok/s
-- [ ] Efficiency: measured decode speed as a % of the bandwidth ceiling
+- [x] Benchmark: time to first token, prefill tok/s, decode tok/s
+- [x] Efficiency: measured decode speed as a % of the bandwidth ceiling
 - [ ] AMD GPUs
 
 ## License
