@@ -14,9 +14,9 @@ def collect(h):
     dims_by_model = {}
     for m in list_ollama_models:
         model_name = m["name"]
-        model_meta = ollama.show(model_name)
+        model_meta = ollama.metadata(model_name)
         dims_by_model[model_name] = kv.dims(model_meta)
-        model_blob_name = ollama.blob(model_meta)
+        model_blob_name = ollama.gguf_path(model_meta)
         if model_blob_name:
             blob_to_model[model_blob_name] = model_name
 

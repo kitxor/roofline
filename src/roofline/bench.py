@@ -3,6 +3,7 @@ import uuid
 
 from roofline.backends import ollama
 
+MIN_PREFILL_TOKEN = 100 # fewer uncached tokens than this and prefill speed is not meaningful
 PROMPT = """
 Modern local language model inference is fundamentally constrained by two different hardware resources depending on the phase of execution.
       During prompt processing, commonly called prefill, the server evaluates all input tokens in parallel as large matrix-matrix multiplications.
@@ -44,27 +45,25 @@ Modern local language model inference is fundamentally constrained by two differ
 
 """
 
-
 def normalize(raw):
-    load_duration = raw.get("load_duration")
-    prompt_eval_count = raw.get("prompt_eval_count")
-    prompt_eval_duration = raw.get("prompt_eval_duration")
-    eval_count = raw.get("eval_count")
-    eval_duration = raw.get("eval_duration")
-    prompt_eval_cached_count = raw.get("prompt_eval_cached_count")
+    load_s = raw["load_duration_s"]
+    prompt_eval_count = raw["prompt_eval_count"]
+    prompt_eval_duration_s = raw["prompt_eval_duration_s"]
+    eval_count = raw["eval_count"]
+    eval_duration_s = raw["eval_duration_s"]
+    prompt_eval_cached_count = raw["prompt_eval_cached_count"]
 
-    load_s = load_duration / 1e9
-    ttft_s = (load_duration + prompt_eval_duration) / 1e9
+    ttft_s = load_s + prompt_eval_duration_s
 
     try:
-        if prompt_eval_count - prompt_eval_cached_count < 100:
+        if prompt_eval_count - prompt_eval_cached_count < MIN_PREFILL_TOKEN:
             prefill_tps = None  # too few prompt tokens actually processed (mostly cached), number not meaningful
         else:
-            prefill_tps = (prompt_eval_count - prompt_eval_cached_count) / (prompt_eval_duration / 1e9)
+            prefill_tps = (prompt_eval_count - prompt_eval_cached_count) / prompt_eval_duration_s
     except ZeroDivisionError:
         prefill_tps = None
     try:
-        decode_tps = eval_count / (eval_duration / 1e9)
+        decode_tps = eval_count / eval_duration_s
     except ZeroDivisionError:
         decode_tps = None
 
@@ -86,11 +85,11 @@ def run(model, runs=3, progress=None):
     salt = uuid.uuid4().hex
     if progress:
         progress("warm up (loads the model if required)")
-    warm = ollama.bench(model, f"[{salt}]: " + PROMPT)
+    warm = ollama.generate(model, f"[{salt}]: " + PROMPT)
     if not warm or 'error' in warm:
         return warm  # ollama down or bad model : stop here
 
-    load_s = warm["load_duration"] / 1e9
+    load_s = warm["load_duration_s"]
 
     # measure
     results = []
@@ -98,7 +97,7 @@ def run(model, runs=3, progress=None):
         if progress:
             progress(f"run {i + 1}/{runs}")
         salt = uuid.uuid4().hex
-        raw = ollama.bench(model, f"[{salt}]: " + PROMPT)
+        raw = ollama.generate(model, f"[{salt}]: " + PROMPT)
         if not raw or 'error' in raw:
             return raw
         results.append(normalize(raw))

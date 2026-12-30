@@ -6,6 +6,7 @@ OLLAMA_HOST = "http://localhost:11434"
 
 
 def models(host=OLLAMA_HOST):
+    # returns loaded models
     try:
         res = requests.get(f"{host}/api/ps", timeout=2)
         _models = res.json()["models"]
@@ -14,7 +15,8 @@ def models(host=OLLAMA_HOST):
         return None
 
 
-def show(name, host=OLLAMA_HOST):
+def metadata(name, host=OLLAMA_HOST):
+    # returns static facts about a downloaded model; doesn't matter if it's loaded or not
     try:
         res = requests.post(f"{host}/api/show", json={"model": name}, timeout=2)
         res_json = res.json()
@@ -22,18 +24,19 @@ def show(name, host=OLLAMA_HOST):
     except (OSError, ValueError):
         return None
 
-
-def blob(model_meta):
+def gguf_path(model_meta):
+    # returns the path to the GGUF file
+    # sample path: FROM /usr/share/ollama/.ollama/models/blobs/sha256-2bada8a7…
     if model_meta:
         response_list = model_meta.get("modelfile", "").splitlines()
         for line in response_list:
             if line.startswith("FROM /"):
                 tok = line[5:].strip()
                 return tok
-    else:
-        return None
+    return None
+
 def weight_bytes(model):
-    path = blob(show(model))
+    path = gguf_path(metadata(model))
     if path is None:
         return None
     try:
@@ -42,7 +45,7 @@ def weight_bytes(model):
     except (OSError):
         return None
 
-def bench(model, prompt, host=OLLAMA_HOST):
+def generate(model, prompt, host=OLLAMA_HOST):
     try:
         # num_predict : keeping output length fixed
         # temperature : keeping it 0 ; gives the same output every time
@@ -53,13 +56,16 @@ def bench(model, prompt, host=OLLAMA_HOST):
         if 'error' in res_json:
             return {"error": res_json['error']}
         else:
-            # load_duration, prompt_eval_count, prompt_eval_duration,
-            # eval_count, eval_duration, prompt_eval_cached_count
-            return {"load_duration": res_json.get("load_duration"),
-                    "prompt_eval_count": res_json.get("prompt_eval_count"),
-                    "prompt_eval_duration": res_json.get("prompt_eval_duration"),
-                    "eval_count": res_json.get("eval_count"),
-                    "eval_duration": res_json.get("eval_duration"),
+            # convert the numbers before sending to caller
+            load_duration_s = res_json.get("load_duration", 0)/1e9
+            prompt_eval_duration_s = res_json.get("prompt_eval_duration", 0)/1e9
+            eval_duration_s = res_json.get("eval_duration", 0)/1e9
+
+            return {"load_duration_s": load_duration_s,
+                    "prompt_eval_count": res_json.get("prompt_eval_count", 0),
+                    "prompt_eval_duration_s": prompt_eval_duration_s,
+                    "eval_count": res_json.get("eval_count", 0),
+                    "eval_duration_s": eval_duration_s,
                     "prompt_eval_cached_count": res_json.get("prompt_eval_cached_count", 0), }
     except (OSError, ValueError):
         return None
