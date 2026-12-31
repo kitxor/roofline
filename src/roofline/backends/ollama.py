@@ -45,13 +45,11 @@ def weight_bytes(model):
     except (OSError):
         return None
 
-def generate(model, prompt, host=OLLAMA_HOST):
+def generate(model, prompt, num_predict, temperature, host=OLLAMA_HOST, timeout=300):
     try:
-        # num_predict : keeping output length fixed
-        # temperature : keeping it 0 ; gives the same output every time
         res = requests.post(f"{host}/api/generate", json={
-            "model": model, "prompt": prompt, "stream": False, "options": {"num_predict": 200, "temperature": 0}},
-                            timeout=300)
+            "model": model, "prompt": prompt, "stream": False, "options": {"num_predict": num_predict, "temperature": temperature}},
+                            timeout=timeout)
         res_json = res.json()
         if 'error' in res_json:
             return {"error": res_json['error']}

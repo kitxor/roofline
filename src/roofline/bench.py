@@ -3,7 +3,9 @@ import uuid
 
 from roofline.backends import ollama
 
-MIN_PREFILL_TOKEN = 100 # fewer uncached tokens than this and prefill speed is not meaningful
+MIN_PREFILL_TOKEN = 100  # fewer uncached tokens than this and prefill speed is not meaningful
+NUM_PREDICT = 200  # generate these many tokens for benchmarking
+TEMPERATURE = 0  # pick the most common token
 PROMPT = """
 Modern local language model inference is fundamentally constrained by two different hardware resources depending on the phase of execution.
       During prompt processing, commonly called prefill, the server evaluates all input tokens in parallel as large matrix-matrix multiplications.
@@ -45,6 +47,7 @@ Modern local language model inference is fundamentally constrained by two differ
 
 """
 
+
 def normalize(raw):
     load_s = raw["load_duration_s"]
     prompt_eval_count = raw["prompt_eval_count"]
@@ -62,6 +65,7 @@ def normalize(raw):
             prefill_tps = (prompt_eval_count - prompt_eval_cached_count) / prompt_eval_duration_s
     except ZeroDivisionError:
         prefill_tps = None
+
     try:
         decode_tps = eval_count / eval_duration_s
     except ZeroDivisionError:
@@ -85,7 +89,7 @@ def run(model, runs=3, progress=None):
     salt = uuid.uuid4().hex
     if progress:
         progress("warm up (loads the model if required)")
-    warm = ollama.generate(model, f"[{salt}]: " + PROMPT)
+    warm = ollama.generate(model, f"[{salt}]: " + PROMPT, NUM_PREDICT, TEMPERATURE)
     if not warm or 'error' in warm:
         return warm  # ollama down or bad model : stop here
 
@@ -97,7 +101,7 @@ def run(model, runs=3, progress=None):
         if progress:
             progress(f"run {i + 1}/{runs}")
         salt = uuid.uuid4().hex
-        raw = ollama.generate(model, f"[{salt}]: " + PROMPT)
+        raw = ollama.generate(model, f"[{salt}]: " + PROMPT, NUM_PREDICT, TEMPERATURE)
         if not raw or 'error' in raw:
             return raw
         results.append(normalize(raw))
@@ -107,14 +111,15 @@ def run(model, runs=3, progress=None):
     prefill_tps = get_median(results, "prefill_tps")
     decode_tps = get_median(results, "decode_tps")
     # guard 2 against any other user/process loading the model while benchmarking is running
-    reloaded = any(r['load_s'] is not None and r['load_s'] > 0.5 for r in results)
+    reloaded = any(r['load_s'] > 0.5 for r in results)
+
     benchmark = {"load_s": load_s, "ttft_s": ttft_s, "prefill_tps": prefill_tps, "decode_tps": decode_tps,
                  "reloaded": reloaded}
 
     model_weight = ollama.weight_bytes(model)
     benchmark["weight_bytes"] = model_weight
 
-    model_list = ollama.models() or [] # ollama.models can return None hence -> or []
+    model_list = ollama.models() or []  # ollama.models can return None hence  or []
     target_model = [elem for elem in model_list if elem['name'] == model]
     if target_model and target_model[0]["size"] > 0:
         cpu_frac = 1 - target_model[0]["size_vram"] / target_model[0]["size"]
