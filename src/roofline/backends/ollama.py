@@ -10,7 +10,17 @@ def models(host=OLLAMA_HOST):
     try:
         res = requests.get(f"{host}/api/ps", timeout=2)
         _models = res.json()["models"]
-        return _models
+        # .get() is for keys that might be missing. [] is for keys that for sure exist.
+        model_details_list = []
+        for m in _models:
+            name = m["name"]
+            size_bytes = m["size"]
+            vram_bytes = m["size_vram"]
+            ctx = m.get("context_length")
+            param_size = m.get("details", {}).get("parameter_size")
+            model_details_list.append(
+                {"name": name, "size_bytes": size_bytes, "param_size": param_size, "vram_bytes": vram_bytes, "ctx": ctx})
+        return model_details_list
     except (OSError, ValueError, KeyError):
         return None
 
@@ -24,6 +34,7 @@ def metadata(name, host=OLLAMA_HOST):
     except (OSError, ValueError):
         return None
 
+
 def gguf_path(model_meta):
     # returns the path to the GGUF file
     # sample path: FROM /usr/share/ollama/.ollama/models/blobs/sha256-2bada8a7…
@@ -35,6 +46,7 @@ def gguf_path(model_meta):
                 return tok
     return None
 
+
 def weight_bytes(model):
     path = gguf_path(metadata(model))
     if path is None:
@@ -45,19 +57,21 @@ def weight_bytes(model):
     except (OSError):
         return None
 
+
 def generate(model, prompt, num_predict, temperature, host=OLLAMA_HOST, timeout=300):
     try:
         res = requests.post(f"{host}/api/generate", json={
-            "model": model, "prompt": prompt, "stream": False, "options": {"num_predict": num_predict, "temperature": temperature}},
+            "model": model, "prompt": prompt, "stream": False,
+            "options": {"num_predict": num_predict, "temperature": temperature}},
                             timeout=timeout)
         res_json = res.json()
         if 'error' in res_json:
             return {"error": res_json['error']}
         else:
             # convert the numbers before sending to caller
-            load_duration_s = res_json.get("load_duration", 0)/1e9
-            prompt_eval_duration_s = res_json.get("prompt_eval_duration", 0)/1e9
-            eval_duration_s = res_json.get("eval_duration", 0)/1e9
+            load_duration_s = res_json.get("load_duration", 0) / 1e9
+            prompt_eval_duration_s = res_json.get("prompt_eval_duration", 0) / 1e9
+            eval_duration_s = res_json.get("eval_duration", 0) / 1e9
 
             return {"load_duration_s": load_duration_s,
                     "prompt_eval_count": res_json.get("prompt_eval_count", 0),

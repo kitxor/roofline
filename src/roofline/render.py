@@ -82,18 +82,18 @@ def model_table(model_list, mem_total):
     t.add_column('Spill', justify='right')
 
     for model in model_list:
-        model_size = model['size'] / 2 ** 30
-        vram_size = model['vram'] / 2 ** 30
+        model_size = model['size_bytes'] / 2 ** 30
+        vram_size = model['vram_bytes'] / 2 ** 30
         # 20 GB model has 11 GB sitting in VRAM
         # 11/20 = 55%, rest 45% sits in system RAM and runs on CPU, slowing down decode
-        model_on_gpu = model['vram'] / model['size']
+        model_on_gpu = model['vram_bytes'] / model['size_bytes']
 
         # of the card's 12 GB how much does the model take
         # 11/12 = 92% leaving 1 GiB for everything else
-        model_on_card = model['vram'] / mem_total  # model share on card.
+        model_on_card = model['vram_bytes'] / mem_total  # model share on card.
         t.add_row(model['name'], f"{model_size:.1f} GiB", f"{model['param_size']}", f"{vram_size:.1f} GiB",
                   f"{model['kv_bytes'] / 2 ** 20:.0f} MiB" if model['kv_bytes'] else "",
-                  str(model['context_length']), f"{model_on_gpu:.0%}", f"{model_on_card:.0%}",
+                  str(model['ctx']) if model['ctx'] is not None else "", f"{model_on_gpu:.0%}", f"{model_on_card:.0%}",
                   f"{model['spill'] / 2 ** 30:.1f} GiB" if model['spill'] > 0 else "", )
     return t
 
