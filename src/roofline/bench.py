@@ -1,8 +1,6 @@
 import statistics
 import uuid
 
-from roofline.backends import ollama
-
 MIN_PREFILL_TOKEN = 100  # fewer uncached tokens than this and prefill speed is not meaningful
 NUM_PREDICT = 200  # generate these many tokens for benchmarking
 TEMPERATURE = 0  # pick the most common token
@@ -84,14 +82,14 @@ def get_median(results, key):
         return None
 
 
-def run(model, runs=3, progress=None):
+def run(backend, model, runs=3, progress=None):
     # warmup
     salt = uuid.uuid4().hex
     if progress:
         progress("warm up (loads the model if required)")
-    warm = ollama.generate(model, f"[{salt}]: " + PROMPT, NUM_PREDICT, TEMPERATURE)
+    warm = backend.generate(model, f"[{salt}]: " + PROMPT, NUM_PREDICT, TEMPERATURE)
     if not warm or 'error' in warm:
-        return warm  # ollama down or bad model : stop here
+        return warm  # backend down or bad model : stop here
 
     load_s = warm["load_duration_s"]
 
@@ -101,7 +99,7 @@ def run(model, runs=3, progress=None):
         if progress:
             progress(f"run {i + 1}/{runs}")
         salt = uuid.uuid4().hex
-        raw = ollama.generate(model, f"[{salt}]: " + PROMPT, NUM_PREDICT, TEMPERATURE)
+        raw = backend.generate(model, f"[{salt}]: " + PROMPT, NUM_PREDICT, TEMPERATURE)
         if not raw or 'error' in raw:
             return raw
         results.append(normalize(raw))
@@ -116,10 +114,10 @@ def run(model, runs=3, progress=None):
     benchmark = {"load_s": load_s, "ttft_s": ttft_s, "prefill_tps": prefill_tps, "decode_tps": decode_tps,
                  "reloaded": reloaded}
 
-    model_weight = ollama.weight_bytes(model)
+    model_weight = backend.weight_bytes(model)
     benchmark["weight_bytes"] = model_weight
 
-    model_list = ollama.models() or []  # ollama.models can return None hence  or []
+    model_list = backend.models() or []  # backend.models can return None hence  or []
     target_model = [elem for elem in model_list if elem['name'] == model]
     if target_model and target_model[0]["size_bytes"] > 0:
         cpu_frac = 1 - target_model[0]["vram_bytes"] / target_model[0]["size_bytes"]

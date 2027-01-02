@@ -42,7 +42,7 @@ def main():
                 if others:
                     console.print(f"[dim]note: also loaded, sharing the GPU: {', '.join(others)}[/]")
             with console.status(f"Benchmarking {args.model}...") as status:
-                result = bench.run(args.model, args.runs, progress=lambda msg: status.update(f"Benchmarking {args.model}: {msg}"))
+                result = bench.run(ollama, args.model, args.runs, progress=lambda msg: status.update(f"Benchmarking {args.model}: {msg}"))
             if result is None:
                 console.print("Ollama is not running.")
                 return 1
